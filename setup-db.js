@@ -62,6 +62,15 @@ function setupDb() {
         type TEXT NOT NULL
     );
 
+    -- Junction Table (Word-to-Morpheme Many-to-Many Link)
+    CREATE TABLE IF NOT EXISTS word_morphemes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        word_id INTEGER NOT NULL,
+        morpheme_id INTEGER NOT NULL,
+        FOREIGN KEY (word_id) REFERENCES words (id) ON DELETE CASCADE,
+        FOREIGN KEY (morpheme_id) REFERENCES morphemes (id) ON DELETE CASCADE
+    );
+
     -- Indices for Fast Searching
     CREATE INDEX IF NOT EXISTS idx_abenaki_search ON words(abenaki);
     CREATE INDEX IF NOT EXISTS idx_french_search ON words(french);
@@ -74,6 +83,10 @@ function setupDb() {
     -- Indices for Morpheme lookups
     CREATE INDEX IF NOT EXISTS idx_morphemes_morpheme ON morphemes(morpheme);
     CREATE INDEX IF NOT EXISTS idx_morphemes_type ON morphemes(type);
+
+    -- Indices for Word-Morpheme lookups
+    CREATE INDEX IF NOT EXISTS idx_word_morphemes_word ON word_morphemes(word_id);
+    CREATE INDEX IF NOT EXISTS idx_word_morphemes_morpheme ON word_morphemes(morpheme_id);
   `;
 
   try {

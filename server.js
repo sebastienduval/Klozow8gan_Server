@@ -703,6 +703,33 @@ app.get('/api/morphemes/:id', (req, res) => {
 });
 
 // ---------------------------------------------------------
+// MORPHEME-WORDS: List words linked to a morpheme
+// GET /api/morphemes/:id/words
+// ---------------------------------------------------------
+app.get('/api/morphemes/:id/words', (req, res) => {
+    const { id } = req.params;
+
+    try {
+        const morpheme = db.prepare('SELECT id FROM morphemes WHERE id = ?').get(id);
+        if (!morpheme) {
+            return res.status(404).json({ error: 'Morpheme not found' });
+        }
+
+        const rows = db.prepare(`
+            SELECT wm.id AS link_id, w.*
+            FROM word_morphemes wm
+            JOIN words w ON w.id = wm.word_id
+            WHERE wm.morpheme_id = ?
+            ORDER BY w.abenaki COLLATE NOCASE ASC, wm.id ASC
+        `).all(id);
+
+        res.json(rows);
+    } catch (error) {
+        res.status(500).json({ error: 'Database error', details: error.message });
+    }
+});
+
+// ---------------------------------------------------------
 // MORPHEMES: Add a new morpheme
 // POST /api/morphemes
 // Body: { morpheme, description, type }
@@ -795,6 +822,123 @@ app.delete('/api/morphemes/:id', (req, res) => {
         }
 
         res.json({ message: 'Morpheme deleted successfully' });
+    } catch (error) {
+        res.status(500).json({ error: 'Database error', details: error.message });
+    }
+});
+
+// ---------------------------------------------------------
+// WORD-MORPHEMES: List morphemes linked to a word
+// GET /api/words/:wordId/morphemes
+// ---------------------------------------------------------
+app.get('/api/words/:wordId/morphemes', (req, res) => {
+    const { wordId } = req.params;
+
+    try {
+        const word = db.prepare('SELECT id FROM words WHERE id = ?').get(wordId);
+        if (!word) {
+            return res.status(404).json({ error: 'Word not found' });
+        }
+
+        const rows = db.prepare(`
+            SELECT wm.id AS link_id, m.id, m.morpheme, m.description, m.type
+            FROM word_morphemes wm
+            JOIN morphemes m ON m.id = wm.morpheme_id
+            WHERE wm.word_id = ?
+            ORDER BY wm.id ASC
+        `).all(wordId);
+
+        res.json(rows);
+    } catch (error) {
+        res.status(500).json({ error: 'Database error', details: error.message });
+    }
+});
+
+// ---------------------------------------------------------
+// WORD-MORPHEMES: Link an existing morpheme to a word
+// POST /api/words/:wordId/morphemes
+// Body: { morpheme_id: 12 }  (also accepts { morphemeId: 12 })
+// ---------------------------------------------------------
+app.post('/api/words/:wordId/morphemes', (req, res) => {
+    const { wordId } = req.params;
+    const rawMorphemeId = req.body.morpheme_id ?? req.body.morphemeId;
+    const morphemeId = typeof rawMorphemeId === 'string'
+        ? parseInt(rawMorphemeId, 10)
+        : rawMorphemeId;
+
+    if (!morphemeId || Number.isNaN(morphemeId)) {
+        return res.status(400).json({ error: 'Missing or invalid "morpheme_id".' });
+    }
+
+    try {
+        const word = db.prepare('SELECT id FROM words WHERE id = ?').get(wordId);
+        if (!word) {
+            return res.status(404).json({ error: 'Word not found' });
+        }
+
+        const morpheme = db.prepare('SELECT id FROM morphemes WHERE id = ?').get(morphemeId);
+        if (!morpheme) {
+            return res.status(404).json({ error: 'Morpheme not found' });
+        }
+
+        const info = db.prepare(`
+            INSERT INTO word_morphemes (word_id, morpheme_id)
+            VALUES (?, ?)
+        `).run(wordId, morphemeId);
+
+        res.status(201).json({
+            message: 'Morpheme linked to word successfully',
+            link_id: info.lastInsertRowid,
+            word_id: Number(wordId),
+            morpheme_id: morphemeId,
+        });
+    } catch (error) {
+        res.status(500).json({ error: 'Database error', details: error.message });
+    }
+});
+
+// ---------------------------------------------------------
+// WORD-MORPHEMES: Unlink a morpheme from a word
+// DELETE /api/words/:wordId/morphemes/:morphemeId
+// (Removes matching link(s) for that word + morpheme pair)
+// ---------------------------------------------------------
+app.delete('/api/words/:wordId/morphemes/:morphemeId', (req, res) => {
+    const { wordId, morphemeId } = req.params;
+
+    try {
+        const info = db.prepare(`
+            DELETE FROM word_morphemes
+            WHERE word_id = ? AND morpheme_id = ?
+        `).run(wordId, morphemeId);
+
+        if (info.changes === 0) {
+            return res.status(404).json({ error: 'Word-morpheme link not found' });
+        }
+
+        res.json({
+            message: 'Morpheme unlinked from word successfully',
+            removed_count: info.changes,
+        });
+    } catch (error) {
+        res.status(500).json({ error: 'Database error', details: error.message });
+    }
+});
+
+// ---------------------------------------------------------
+// WORD-MORPHEMES: Unlink by specific link id
+// DELETE /api/word-morphemes/:linkId
+// ---------------------------------------------------------
+app.delete('/api/word-morphemes/:linkId', (req, res) => {
+    const { linkId } = req.params;
+
+    try {
+        const info = db.prepare('DELETE FROM word_morphemes WHERE id = ?').run(linkId);
+
+        if (info.changes === 0) {
+            return res.status(404).json({ error: 'Word-morpheme link not found' });
+        }
+
+        res.json({ message: 'Word-morpheme link deleted successfully' });
     } catch (error) {
         res.status(500).json({ error: 'Database error', details: error.message });
     }
